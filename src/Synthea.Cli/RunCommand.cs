@@ -185,7 +185,7 @@ internal static class RunCommand
 
             if (printArgs)
             {
-                return PrintInvocation(hosting, args, jarSource, heapOverride);
+                return PrintInvocation(hosting, args, jarSource, jarOverrides.JarPath, heapOverride);
             }
 
             var skipJdk = parseResult.GetValue(skipJdkCheckOpt);
@@ -521,11 +521,13 @@ internal static class RunCommand
         return psi;
     }
 
-    private static int PrintInvocation(HostingOptions hosting, SyntheaArgs args, IJarSource jarSource, string? heapOverride)
+    private static int PrintInvocation(HostingOptions hosting, SyntheaArgs args, IJarSource jarSource,
+        string? jarOverride, string? heapOverride)
     {
-        var cachedJar = jarSource.TryFindCachedJar();
-        var jarLabel = cachedJar?.FullName
-            ?? "<synthea.jar — not yet cached; run once without --print-args>";
+        var jarLabel = !string.IsNullOrEmpty(jarOverride)
+            ? Path.GetFullPath(jarOverride)
+            : jarSource.TryFindCachedJar()?.FullName
+              ?? "<synthea.jar — not yet cached; run once without --print-args>";
         Console.WriteLine($"# Java executable: {hosting.JavaPath}");
         Console.WriteLine($"# Synthea JAR:     {jarLabel}");
         Console.WriteLine($"# Working dir:     {hosting.Output.FullName}");

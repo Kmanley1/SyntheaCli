@@ -110,7 +110,7 @@ synthea run -o ./output -p 10 --state OH
 #   ./output/metadata/      <- runtime parameters captured
 ```
 
-First invocation downloads the Synthea JAR (~180 MB) from GitHub releases. Subsequent runs hit the local cache.
+First invocation downloads the Synthea JAR (~180 MB) from GitHub releases. Subsequent runs use the local cache, after checking the file's SHA-256.
 
 ---
 
@@ -207,6 +207,7 @@ synthea run -o ./output -p 25 --state OH --insist-checksum
 synthea run -o ./output -p 25 --state OH --print-args
 # Prints the exact `java -jar ...` command, then exits.
 # Useful for debugging or building CI shell scripts.
+# Running that command yourself skips the JAR integrity check that `run` does.
 ```
 
 ### Verbosity
@@ -256,6 +257,8 @@ synthea cache clear --yes
 # Or force a fresh download on the next run
 synthea --refresh run -o ./output -p 5 --state OH
 ```
+
+The cached JAR is checked against the SHA-256 built into the CLI every time it is used. A file that fails is not run: the CLI moves it aside (`*.rejected` in the same folder), warns, and downloads a verified copy. To run a different engine, pass `--jar` instead of replacing the cached file. A JAR you supply yourself (`--jar`, `SYNTHEA_CLI_JAR_PATH` or `jarPath`) is not checked.
 
 ---
 
@@ -323,7 +326,7 @@ The golden `--help` tests fail CI on any unintended change to the public flag su
 ## Architecture
 
 - **Container:** single .NET 10 process spawning `java -jar synthea-with-dependencies.jar`
-- **JAR management:** GitHub API client + filesystem cache with optional SHA-256 verification
+- **JAR management:** GitHub download + filesystem cache, SHA-256 verified at download and at every use
 - **Configuration:** four-source precedence resolver (CLI > env > config file > default)
 - **DI:** `Microsoft.Extensions.DependencyInjection` wires `IProcessRunner`, `IJarSource`, `ILogger<T>`
 - **Validation:** option validators reject bad input before launching the JAR (state codes, ZIP shapes, gender, age range, format names, file existence, etc.)

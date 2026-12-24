@@ -11,6 +11,19 @@ Conventional Commits (`tools/extract-release-notes.ps1`).
 
 ## [Unreleased]
 
+### Security
+- The cached Synthea JAR is now **verified against the pinned SHA-256 every time it is used**, not only when it is
+  downloaded. A file that fails the check is not run: the CLI moves it aside (`*.rejected`), warns, and downloads
+  a verified copy. It stops with exit code `3` if the download fails, or `2` if a file can't be moved or saved.
+  A JAR you supply yourself (`--jar`, `SYNTHEA_CLI_JAR_PATH` or `jarPath`) is used as is, without a check.
+
+### Fixed
+- `run --dry-run` / `--print-args` now prints the JAR that `run` would use. It ignored `--jar`,
+  `SYNTHEA_CLI_JAR_PATH` and `jarPath`, and otherwise printed the newest JAR in the cache folder, even one left by
+  an older version. `doctor`, `modules` and `--version` no longer report such a leftover either.
+- First runs started at the same time no longer fail with "Unexpected error" (exit `4`) when one finishes first.
+- `modules` told you to run `synthea run --print-args` to fetch the JAR, which doesn't download anything.
+
 ## [1.0.3] - 2026-06-13
 
 ### Fixed
