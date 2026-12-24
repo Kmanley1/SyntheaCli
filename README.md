@@ -110,7 +110,7 @@ synthea run -o ./output -p 10 --state OH
 #   ./output/metadata/      <- runtime parameters captured
 ```
 
-First invocation downloads the Synthea JAR (~180 MB) from GitHub releases. Subsequent runs hit the local cache.
+First invocation downloads the Synthea JAR (~180 MB) from GitHub releases. Subsequent runs use the local cache, after checking the file's SHA-256.
 
 ---
 
@@ -196,10 +196,7 @@ Or set both permanently in `~/.synthea-cli/config.json` (see [Configuration](#co
 
 ### Supply-chain hardening
 
-```bash
-# Fail the run if the upstream release does not ship a .sha256 asset
-synthea run -o ./output -p 25 --state OH --insist-checksum
-```
+The CLI downloads one pinned Synthea release and checks it against a SHA-256 built into the CLI, at download and every time it is used. This is always on; there is nothing to enable. See [Cache management](#cache-management).
 
 ### Inspect what would be invoked (without running)
 
@@ -207,6 +204,7 @@ synthea run -o ./output -p 25 --state OH --insist-checksum
 synthea run -o ./output -p 25 --state OH --print-args
 # Prints the exact `java -jar ...` command, then exits.
 # Useful for debugging or building CI shell scripts.
+# Running that command yourself skips the JAR integrity check that `run` does.
 ```
 
 ### Verbosity
@@ -257,6 +255,8 @@ synthea cache clear --yes
 synthea --refresh run -o ./output -p 5 --state OH
 ```
 
+The cached JAR is checked against the SHA-256 built into the CLI every time it is used. A file that fails is not run: the CLI moves it aside (`*.rejected` in the same folder), warns, and downloads a verified copy. To run a different engine, pass `--jar` instead of replacing the cached file. A JAR you supply yourself (`--jar`, `SYNTHEA_CLI_JAR_PATH` or `jarPath`) is not checked.
+
 ---
 
 ## Configuration
@@ -276,12 +276,12 @@ Four sources can supply JAR-management settings, in precedence order (earlier wi
    }
    ```
 
-4. **Built-in default** — download the latest release JAR from GitHub.
+4. **Built-in default** — download the pinned Synthea release (v4.0.0) from GitHub.
 
 **Notes:**
 - `GITHUB_TOKEN` (when set) is attached as `Authorization: Bearer <token>` on GitHub API calls so anonymous CI runs don't hit the 60-req/hour rate limit.
 - `HTTPS_PROXY` is wired into the HTTP client at startup.
-- `--insist-checksum` fails the run if the upstream release does not publish a `.sha256` asset (default off for backward compatibility — recommended on in production CI).
+- `--insist-checksum`, `SYNTHEA_CLI_INSIST_CHECKSUM` and `insistChecksum` have had no effect since 1.0.2, when the check became always-on. They are still accepted so existing scripts keep working.
 - Token is per-request, not stored on the HTTP client default headers, so it doesn't leak to non-GitHub URLs.
 
 ---
@@ -323,7 +323,7 @@ The golden `--help` tests fail CI on any unintended change to the public flag su
 ## Architecture
 
 - **Container:** single .NET 10 process spawning `java -jar synthea-with-dependencies.jar`
-- **JAR management:** GitHub API client + filesystem cache with optional SHA-256 verification
+- **JAR management:** GitHub download + filesystem cache, SHA-256 verified at download and at every use
 - **Configuration:** four-source precedence resolver (CLI > env > config file > default)
 - **DI:** `Microsoft.Extensions.DependencyInjection` wires `IProcessRunner`, `IJarSource`, `ILogger<T>`
 - **Validation:** option validators reject bad input before launching the JAR (state codes, ZIP shapes, gender, age range, format names, file existence, etc.)

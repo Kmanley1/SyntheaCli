@@ -34,7 +34,7 @@ Options:
   --add-format <add-format>                  Additive format to enable in addition to Synthea defaults (FHIR, CSV, CCDA, BULKFHIR, CPCDS). Repeatable. Does not disable any other format; see --format for exclusive semantics.
   --dry-run, --print-args                    Print the java command line that would be run, then exit without running it. Useful for debugging or scripting. Does not download the JAR.
   --jar <jar>                                Path to a Synthea JAR to use directly. Skips the GitHub download. Falls back to SYNTHEA_CLI_JAR_PATH env var, then ~/.synthea-cli/config.json.
-  --insist-checksum                          Fail the run if the upstream release does not publish a .sha256 asset.
+  --insist-checksum                          No effect since 1.0.2, kept so existing scripts still work. The JAR is always checked against a built-in SHA-256.
   --reference-date <reference-date>          Reference date (ISO YYYY-MM-DD). Maps to Synthea -r YYYYMMDD.
   --end-date <end-date>                      Simulation end date (ISO YYYY-MM-DD). Maps to Synthea -e YYYYMMDD. Requires --allow-future-end if the date is beyond today.
   --allow-future-end                         Permit --end-date beyond today (Synthea -E).

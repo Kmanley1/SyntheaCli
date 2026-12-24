@@ -36,7 +36,7 @@ internal static class ModulesCommand
 
             if (jar is null && moduleDir is null)
             {
-                Console.Error.WriteLine("No cached JAR found and no --module-dir given. Run `synthea run --print-args` once to fetch the JAR, or pass --module-dir.");
+                Console.Error.WriteLine("No cached JAR found and no --module-dir given. Run `synthea run` once to download the JAR, or pass --module-dir.");
                 return 1;
             }
 
@@ -118,7 +118,7 @@ internal static class ModulesCommand
             var jar = jarSource.TryFindCachedJar();
             if (jar is null)
             {
-                Console.Error.WriteLine("No cached JAR found. Run `synthea run --print-args` once to fetch the JAR, or pass --module-dir <dir> to describe a filesystem module.");
+                Console.Error.WriteLine("No cached JAR found. Run `synthea run` once to download the JAR, or pass --module-dir <dir> to describe a filesystem module.");
                 return 1;
             }
             try

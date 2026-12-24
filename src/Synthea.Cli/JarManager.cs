@@ -95,17 +95,15 @@ internal sealed class JarManager : IJarSource
     public string CachePath => ResolveCacheDir();
 
     /// <summary>
-    /// Returns the newest cached Synthea JAR if one exists, without any
-    /// network call. Returns null if the cache is empty or missing.
+    /// Returns the cached JAR that a run would use, or null if it is not cached
+    /// yet. No network call and no integrity check: this is for reporting only
+    /// (`doctor`, `modules`, `--version`, `--dry-run`). Other JARs in the folder,
+    /// such as one from an older CLI version, are ignored because a run ignores them.
     /// </summary>
     public FileInfo? TryFindCachedJar()
     {
-        var cacheDir = ResolveCacheDir();
-        if (!Directory.Exists(cacheDir)) return null;
-        var cached = Directory.GetFiles(cacheDir, $"*{JarHint}")
-                              .OrderByDescending(File.GetLastWriteTimeUtc)
-                              .FirstOrDefault();
-        return cached is null ? null : new FileInfo(cached);
+        var pinned = new FileInfo(Path.Combine(ResolveCacheDir(), PinnedJarFileName));
+        return pinned.Exists ? pinned : null;
     }
 
     /// <summary>
@@ -134,33 +132,60 @@ internal sealed class JarManager : IJarSource
         var cacheDir = ResolveCacheDir();
         Directory.CreateDirectory(cacheDir);
 
-        // Re-use the pinned, already-verified cache file unless forced to refresh.
+        // Re-use the cached pinned JAR unless forced to refresh. Its hash is checked
+        // on every run, not only at download: the file sits in a user-writable
+        // folder, so it can be damaged or swapped afterwards. A file that fails is
+        // never returned: it is moved aside and a verified download takes its
+        // place, or this method throws. (F-009)
         var jarFile = new FileInfo(Path.Combine(cacheDir, PinnedJarFileName));
-        if (jarFile.Exists && !forceRefresh)
+        while (jarFile.Exists && !forceRefresh)
         {
-            _logger.LogDebug("Using cached Synthea JAR at {Path}", jarFile.FullName);
-            return jarFile;
+            var checkedVersion = jarFile.LastWriteTimeUtc;
+            if (await PassesCheckAsync(jarFile.FullName, token))
+            {
+                _logger.LogDebug("Using cached Synthea JAR at {Path}", jarFile.FullName);
+                return jarFile;
+            }
+            if (TrySetAside(jarFile.FullName, checkedVersion))
+                break;
+            jarFile.Refresh();   // another run replaced it meanwhile: check the new file
         }
 
         // Download the pinned release to a temp file, verify its SHA-256 against
         // the expected (baked-in) value, then atomically promote it into the
         // cache. A tampered or corrupt download fails verification and is never
-        // moved into the cache or run. GetRandomFileName() avoids GetTempFileName's
-        // 65,535-name ceiling and 0-byte side-effect.
-        var tmpFile = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        // moved into the cache or run. The temp file is in the cache folder because
+        // a move is only atomic on the same disk; /tmp is often a different one, and
+        // then a second run could see a half-copied JAR.
+        var tmpFile = Path.Combine(cacheDir, $"{Path.GetRandomFileName()}.part");
         try
         {
             _logger.LogInformation("Downloading Synthea {Version} from {Url}", PinnedSyntheaVersion, PinnedJarUrl);
             await DownloadWithRetryAsync(PinnedJarUrl, tmpFile, prog, overrides.GitHubToken, token);
 
             var actual = await HashFileAsync(tmpFile, token);
-            if (!_expectedSha256.Equals(actual, StringComparison.OrdinalIgnoreCase))
+            if (!IsExpectedHash(actual))
                 throw new InvalidOperationException(
                     $"Synthea JAR integrity check failed: expected SHA-256 {_expectedSha256}, got {actual}. " +
                     "The download may be corrupt or tampered — refusing to run it.");
 
-            File.Move(tmpFile, jarFile.FullName, overwrite: true);
-            _logger.LogInformation("Cached verified Synthea JAR at {Path}", jarFile.FullName);
+            try
+            {
+                File.Move(tmpFile, jarFile.FullName, overwrite: true);
+                _logger.LogInformation("Cached verified Synthea JAR at {Path}", jarFile.FullName);
+            }
+            catch (Exception ex) when (IsFileError(ex))
+            {
+                // Two runs at once: the other one saved the same JAR first and its
+                // Java has the file open, so Windows refuses to replace it. That
+                // copy is fine to use if it passes the check.
+                if (!await PassesCheckAsync(jarFile.FullName, token))
+                    throw new IOException($"Could not save the Synthea JAR to {jarFile.FullName}: {ex.Message}", ex);
+            }
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw new IOException($"Could not save the Synthea JAR in {cacheDir}: {ex.Message}", ex);
         }
         finally
         {
@@ -253,9 +278,63 @@ internal sealed class JarManager : IJarSource
         }
     }
 
+    // Runs before the download, so a file that can't be moved is reported at once
+    // and not after 200 MB. The file is kept rather than deleted: it may be an
+    // engine somebody put there on purpose. `synthea cache clear` removes it.
+    // Returns false, and moves nothing, if the file is no longer the one that was
+    // checked: another run has repaired the cache in the meantime.
+    internal bool TrySetAside(string jarPath, DateTime checkedVersionUtc)
+    {
+        var rejected = jarPath + ".rejected";
+        try
+        {
+            if (File.Exists(jarPath) && File.GetLastWriteTimeUtc(jarPath) != checkedVersionUtc)
+                return false;
+            File.Move(jarPath, rejected, overwrite: true);
+        }
+        catch (FileNotFoundException)
+        {
+            return true;   // another run already moved it
+        }
+        catch (Exception ex) when (IsFileError(ex))
+        {
+            throw new IOException(
+                $"The cached Synthea JAR failed its integrity check and could not be moved aside: {jarPath} ({ex.Message}) " +
+                "Close any other synthea run or delete that file, then try again.", ex);
+        }
+        _logger.LogWarning(
+            "The cached Synthea JAR failed its integrity check (damaged, changed or unreadable). " +
+            "Moved it to {Rejected}; downloading a fresh copy", rejected);
+        return true;
+    }
+
+    private static bool IsFileError(Exception ex)
+        => ex is IOException or UnauthorizedAccessException;
+
+    // A file that can't be read has not passed.
+    private async Task<bool> PassesCheckAsync(string path, CancellationToken token)
+    {
+        try
+        {
+            return IsExpectedHash(await HashFileAsync(path, token));
+        }
+        catch (Exception ex) when (IsFileError(ex))
+        {
+            return false;
+        }
+    }
+
+    private bool IsExpectedHash(string sha256)
+        => _expectedSha256.Equals(sha256, StringComparison.OrdinalIgnoreCase);
+
+    // FileShare.Delete lets another run move or replace the file while this one
+    // reads it. Without it, parallel runs block each other on Windows.
+    internal static FileStream OpenForCheck(string path)
+        => new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+
     private static async Task<string> HashFileAsync(string path, CancellationToken token)
     {
-        await using var fs = File.OpenRead(path);
+        await using var fs = OpenForCheck(path);
         var hash = await SHA256.HashDataAsync(fs, token);
         return Convert.ToHexString(hash).ToLowerInvariant();
     }

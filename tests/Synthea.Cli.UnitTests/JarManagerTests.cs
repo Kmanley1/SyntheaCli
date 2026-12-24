@@ -44,12 +44,115 @@ public class JarManagerTests : IDisposable
         var cache = Path.Combine(_tempDir, "Synthea.Cli");
         Directory.CreateDirectory(cache);
         var existing = Path.Combine(cache, PinnedCacheName);
-        await File.WriteAllTextAsync(existing, "dummy");
+        var jarBytes = new byte[] { 1, 2, 3 };
+        await File.WriteAllBytesAsync(existing, jarBytes);
 
         // A handler that throws on any HTTP call proves the cache hit skips the network.
-        var jm = new JarManager(new HttpClient(new ThrowingHandler()), _tempDir);
+        var jm = new JarManager(new HttpClient(new ThrowingHandler()), _tempDir, syntheaSha256: Sha256Hex(jarBytes));
         var fi = await jm.EnsureJarAsync();
         Assert.Equal(existing, fi.FullName);
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 1, 2, 4 })]   // same size, one byte changed
+    [InlineData(new byte[] { 1, 2 })]      // cut short
+    [InlineData(new byte[0])]              // empty
+    public async Task CachedFileThatFailsTheCheck_IsReplacedByAVerifiedDownload(byte[] badBytes)
+    {
+        var cached = SeedCache(badBytes);
+        var goodBytes = new byte[] { 1, 2, 3 };
+        var handler = new FlakyHandler(failFirst: 0, url: PinnedUrl, payload: goodBytes);
+        var captured = new List<(LogLevel Level, string Message)>();
+        using var factory = LoggerFactory.Create(b => b.AddProvider(new CapturingLoggerProvider(captured)));
+
+        var jm = new JarManager(new HttpClient(handler), _tempDir, factory.CreateLogger<JarManager>(),
+                                syntheaSha256: Sha256Hex(goodBytes));
+        var fi = await jm.EnsureJarAsync();
+
+        Assert.Equal(cached, fi.FullName);
+        Assert.Equal(goodBytes, await File.ReadAllBytesAsync(cached));
+        Assert.Equal(1, handler.Attempts);
+        // The user must be told why a run that should have been offline is downloading.
+        Assert.Contains(captured, e => e.Level == LogLevel.Warning && e.Message.Contains(cached, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task CachedFileThatFailsTheCheck_IsNeverReturned_WhenOffline()
+    {
+        SeedCache(new byte[] { 6, 6, 6 });
+        var handler = new FlakyHandler(failFirst: int.MaxValue, url: PinnedUrl, payload: Array.Empty<byte>());
+        var jm = new JarManager(new HttpClient(handler), _tempDir, syntheaSha256: Sha256Hex(new byte[] { 1, 2, 3 }));
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => jm.EnsureJarAsync());
+
+        Assert.Contains("Failed to download", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CachedFileThatFailsTheCheck_IsNeverReturned_WhenTheDownloadIsBadToo()
+    {
+        SeedCache(new byte[] { 6, 6, 6 });
+        var bins = new Dictionary<string, byte[]> { { PinnedUrl, new byte[] { 4, 5, 6 } } };
+        var jm = new JarManager(CreateClient(new(), bins), _tempDir, syntheaSha256: Sha256Hex(new byte[] { 1, 2, 3 }));
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => jm.EnsureJarAsync());
+
+        Assert.Contains("integrity check failed", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SetAside_LeavesAFileThatWasReplacedAfterTheCheck()
+    {
+        // Another run repaired the cache while this one was still reading the old
+        // file. Moving the new file away would break that run.
+        var jar = SeedCache(new byte[] { 6, 6, 6 });
+        var checkedVersion = File.GetLastWriteTimeUtc(jar);
+        SeedCache(new byte[] { 1, 2, 3 });
+        File.SetLastWriteTimeUtc(jar, checkedVersion.AddSeconds(5));
+        var jm = new JarManager(new HttpClient(new ThrowingHandler()), _tempDir);
+
+        Assert.False(jm.TrySetAside(jar, checkedVersion));
+        Assert.True(File.Exists(jar));
+
+        Assert.True(jm.TrySetAside(jar, checkedVersion.AddSeconds(5)));
+        Assert.False(File.Exists(jar));
+        Assert.True(File.Exists(jar + ".rejected"));
+    }
+
+    [Fact]
+    public async Task ShippedConfiguration_ChecksTheCachedFile()
+    {
+        // No injected hash: this is the setup users get. Without it, a check that
+        // only works with a test hash would pass every other test here.
+        SeedCache(new byte[] { 6, 6, 6 });
+        var bins = new Dictionary<string, byte[]> { { PinnedUrl, new byte[] { 4, 5, 6 } } };
+        var jm = new JarManager(CreateClient(new(), bins), _tempDir);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => jm.EnsureJarAsync());
+
+        Assert.Contains(JarManager.PinnedSyntheaSha256, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TryFindCachedJar_ReturnsOnlyTheEngineRunWouldUse()
+    {
+        var jm = new JarManager(new HttpClient(new ThrowingHandler()), _tempDir);
+        Assert.Null(jm.TryFindCachedJar());
+
+        var pinned = SeedCache(new byte[] { 1 });
+        File.WriteAllBytes(Path.Combine(jm.CachePath, "synthea-with-dependencies.jar"), new byte[] { 2 });
+        Assert.Equal(pinned, jm.TryFindCachedJar()!.FullName);
+
+        File.Delete(pinned);
+        Assert.Null(jm.TryFindCachedJar());
+    }
+
+    private string SeedCache(byte[] content)
+    {
+        var cache = Directory.CreateDirectory(Path.Combine(_tempDir, "Synthea.Cli"));
+        var path = Path.Combine(cache.FullName, PinnedCacheName);
+        File.WriteAllBytes(path, content);
+        return path;
     }
 
     [Fact]
