@@ -11,6 +11,8 @@ Conventional Commits (`tools/extract-release-notes.ps1`).
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-24
+
 ### Security
 - The cached Synthea JAR is now **verified against the pinned SHA-256 every time it is used**, not only when it is
   downloaded. A file that fails the check is not run: the CLI moves it aside (`*.rejected`), warns, and downloads
@@ -25,6 +27,9 @@ Conventional Commits (`tools/extract-release-notes.ps1`).
 - The help and README described `--insist-checksum` as an extra check. It has had no effect since 1.0.2, when the
   check became always-on; it is still accepted.
 - `modules` told you to run `synthea run --print-args` to fetch the JAR, which doesn't download anything.
+
+### Changed
+- Updated `Microsoft.Extensions.*` to 10.0.10.
 
 ## [1.0.3] - 2026-06-13
 
