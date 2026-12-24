@@ -22,6 +22,8 @@ Conventional Commits (`tools/extract-release-notes.ps1`).
   `SYNTHEA_CLI_JAR_PATH` and `jarPath`, and otherwise printed the newest JAR in the cache folder, even one left by
   an older version. `doctor`, `modules` and `--version` no longer report such a leftover either.
 - First runs started at the same time no longer fail with "Unexpected error" (exit `4`) when one finishes first.
+- The help and README described `--insist-checksum` as an extra check. It has had no effect since 1.0.2, when the
+  check became always-on; it is still accepted.
 - `modules` told you to run `synthea run --print-args` to fetch the JAR, which doesn't download anything.
 
 ## [1.0.3] - 2026-06-13

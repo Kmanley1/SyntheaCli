@@ -148,13 +148,12 @@ sequenceDiagram
         Jar-->>Cli: FileInfo (skip network)
     else cached JAR present
         Cli->>Jar: EnsureJarAsync()
+        Jar->>Jar: check SHA-256 (a file that fails is moved aside and downloaded again)
         Jar-->>Cli: FileInfo (cached)
     else download required
         Cli->>Jar: EnsureJarAsync()
-        Jar->>GH: GET /repos/synthetichealth/synthea/releases/latest
-        GH-->>Jar: release JSON
-        Jar->>GH: GET <jar asset>
-        Jar->>GH: GET <.sha256 asset> (if present)
+        Jar->>GH: GET pinned release JAR (v4.0.0)
+        Jar->>Jar: check SHA-256 against the built-in value
         Jar-->>Cli: FileInfo (newly cached)
     end
     Cli->>Java: spawn (--exporter.baseDirectory=<abs output dir>)
@@ -171,7 +170,7 @@ sequenceDiagram
 | `0` | Success; Synthea's own exit code is propagated when the JAR ran | top-level handler |
 | `1` | Argument validation error (state, ZIP, gender, age range, format, …), Java older than 17, or malformed config | `System.CommandLine` validators / `RunCommand` |
 | `2` | Filesystem / I/O error (`IOException`) | `RunCommand` try/catch |
-| `3` | External-dependency error: GitHub unreachable, checksum mismatch, missing release asset, `--insist-checksum` with no `.sha256`, **or Java not found** | `RunCommand` try/catch + Java preflight |
+| `3` | External-dependency error: GitHub unreachable, checksum mismatch, missing release asset, **or Java not found** | `RunCommand` try/catch + Java preflight |
 | `4` | Unexpected `Exception` (catch-all) | `RunCommand` try/catch |
 | `130` | Cancelled by user (Ctrl+C); the child Java process is killed via `proc.Kill(entireProcessTree: true)` | cancellation registration |
 
@@ -213,11 +212,10 @@ Cross-platform: tested on Windows, macOS, Linux through the
 - **`HTTPS_PROXY` / `HTTP_PROXY`** are wired into `HttpClientHandler.Proxy`
   at startup. `HttpClient` does not expose its handler for runtime
   mutation, so per-call proxy overrides are not supported.
-- **Checksum verification** runs whenever the upstream release publishes
-  a `.sha256` asset. `--insist-checksum` (or
-  `SYNTHEA_CLI_INSIST_CHECKSUM=true`) fails the run if no checksum is
-  available; default off for backward compatibility, recommended on for
-  production CI.
+- **Checksum verification** is always on: the pinned JAR is checked against
+  a SHA-256 built into the CLI, at download and every time it is used.
+  `--insist-checksum` has had no effect since 1.0.2 and is accepted only so
+  existing scripts keep working. A JAR supplied with `--jar` is not checked.
 - **No credentials are logged.** Token and proxy values appear only in
   request construction; the structured logger emits the request URL but
   never the `Authorization` header.

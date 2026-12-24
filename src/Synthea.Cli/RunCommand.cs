@@ -72,7 +72,7 @@ internal static class RunCommand
         };
         var insistChecksumOpt = new Option<bool>("--insist-checksum")
         {
-            Description = "Fail the run if the upstream release does not publish a .sha256 asset."
+            Description = "No effect since 1.0.2, kept so existing scripts still work. The JAR is always checked against a built-in SHA-256."
         };
         var referenceDateOpt = CreateReferenceDateOption();   // A1
         var endDateOpt = CreateEndDateOption();               // A1

@@ -196,10 +196,7 @@ Or set both permanently in `~/.synthea-cli/config.json` (see [Configuration](#co
 
 ### Supply-chain hardening
 
-```bash
-# Fail the run if the upstream release does not ship a .sha256 asset
-synthea run -o ./output -p 25 --state OH --insist-checksum
-```
+The CLI downloads one pinned Synthea release and checks it against a SHA-256 built into the CLI, at download and every time it is used. This is always on; there is nothing to enable. See [Cache management](#cache-management).
 
 ### Inspect what would be invoked (without running)
 
@@ -279,12 +276,12 @@ Four sources can supply JAR-management settings, in precedence order (earlier wi
    }
    ```
 
-4. **Built-in default** — download the latest release JAR from GitHub.
+4. **Built-in default** — download the pinned Synthea release (v4.0.0) from GitHub.
 
 **Notes:**
 - `GITHUB_TOKEN` (when set) is attached as `Authorization: Bearer <token>` on GitHub API calls so anonymous CI runs don't hit the 60-req/hour rate limit.
 - `HTTPS_PROXY` is wired into the HTTP client at startup.
-- `--insist-checksum` fails the run if the upstream release does not publish a `.sha256` asset (default off for backward compatibility — recommended on in production CI).
+- `--insist-checksum`, `SYNTHEA_CLI_INSIST_CHECKSUM` and `insistChecksum` have had no effect since 1.0.2, when the check became always-on. They are still accepted so existing scripts keep working.
 - Token is per-request, not stored on the HTTP client default headers, so it doesn't leak to non-GitHub URLs.
 
 ---
