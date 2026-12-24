@@ -101,6 +101,25 @@ public class JarManagerTests : IDisposable
     }
 
     [Fact]
+    public void SetAside_LeavesAFileThatWasReplacedAfterTheCheck()
+    {
+        // Another run repaired the cache while this one was still reading the old
+        // file. Moving the new file away would break that run.
+        var jar = SeedCache(new byte[] { 6, 6, 6 });
+        var checkedVersion = File.GetLastWriteTimeUtc(jar);
+        SeedCache(new byte[] { 1, 2, 3 });
+        File.SetLastWriteTimeUtc(jar, checkedVersion.AddSeconds(5));
+        var jm = new JarManager(new HttpClient(new ThrowingHandler()), _tempDir);
+
+        Assert.False(jm.TrySetAside(jar, checkedVersion));
+        Assert.True(File.Exists(jar));
+
+        Assert.True(jm.TrySetAside(jar, checkedVersion.AddSeconds(5)));
+        Assert.False(File.Exists(jar));
+        Assert.True(File.Exists(jar + ".rejected"));
+    }
+
+    [Fact]
     public async Task ShippedConfiguration_ChecksTheCachedFile()
     {
         // No injected hash: this is the setup users get. Without it, a check that

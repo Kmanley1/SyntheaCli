@@ -138,14 +138,17 @@ internal sealed class JarManager : IJarSource
         // never returned: it is moved aside and a verified download takes its
         // place, or this method throws. (F-009)
         var jarFile = new FileInfo(Path.Combine(cacheDir, PinnedJarFileName));
-        if (jarFile.Exists && !forceRefresh)
+        while (jarFile.Exists && !forceRefresh)
         {
+            var checkedVersion = jarFile.LastWriteTimeUtc;
             if (await PassesCheckAsync(jarFile.FullName, token))
             {
                 _logger.LogDebug("Using cached Synthea JAR at {Path}", jarFile.FullName);
                 return jarFile;
             }
-            SetAside(jarFile.FullName);
+            if (TrySetAside(jarFile.FullName, checkedVersion))
+                break;
+            jarFile.Refresh();   // another run replaced it meanwhile: check the new file
         }
 
         // Download the pinned release to a temp file, verify its SHA-256 against
@@ -278,16 +281,20 @@ internal sealed class JarManager : IJarSource
     // Runs before the download, so a file that can't be moved is reported at once
     // and not after 200 MB. The file is kept rather than deleted: it may be an
     // engine somebody put there on purpose. `synthea cache clear` removes it.
-    private void SetAside(string jarPath)
+    // Returns false, and moves nothing, if the file is no longer the one that was
+    // checked: another run has repaired the cache in the meantime.
+    internal bool TrySetAside(string jarPath, DateTime checkedVersionUtc)
     {
         var rejected = jarPath + ".rejected";
         try
         {
+            if (File.Exists(jarPath) && File.GetLastWriteTimeUtc(jarPath) != checkedVersionUtc)
+                return false;
             File.Move(jarPath, rejected, overwrite: true);
         }
         catch (FileNotFoundException)
         {
-            return;   // another run already moved it
+            return true;   // another run already moved it
         }
         catch (Exception ex) when (IsFileError(ex))
         {
@@ -298,6 +305,7 @@ internal sealed class JarManager : IJarSource
         _logger.LogWarning(
             "The cached Synthea JAR failed its integrity check (damaged, changed or unreadable). " +
             "Moved it to {Rejected}; downloading a fresh copy", rejected);
+        return true;
     }
 
     private static bool IsFileError(Exception ex)
