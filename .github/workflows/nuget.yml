@@ -1,28 +1,48 @@
 name: Publish NuGet
 
+# Publishes to nuget.org with Trusted Publishing: there is no stored API key.
+# nuget.org trusts this repository and THIS FILE NAME (its policy names
+# nuget.yml), and hands the publish job a key that lasts one hour.
+#
+# workflow_dispatch publishes a tag that already exists, for a release whose
+# upload failed. It runs this file from master but builds the tag's own code.
+
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to publish, for example v1.0.4'
+        required: true
+
+permissions:
+  contents: read
 
 jobs:
-  publish:
+  pack:
     runs-on: ubuntu-latest
     steps:
+      - name: Resolve the tag
+        id: ver
+        env:
+          # Via env (not inline ${{...}}) to avoid shell injection from the input.
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Not a release tag: expected something like v1.0.4"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
       - uses: actions/checkout@v6
+        with:
+          # refs/tags/ so that a branch with the same name can never be published.
+          ref: refs/tags/${{ steps.ver.outputs.tag }}
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
-      - name: Set version
-        run: |
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            echo "VERSION=${GITHUB_REF_NAME#v}" >> $GITHUB_ENV
-          else
-
-            echo "VERSION=0.0.0-test" >> $GITHUB_ENV
-
-
-          fi
       - name: Test (gate the publish on a green build for this ref)
         run: dotnet test tests/Synthea.Cli.UnitTests/Synthea.Cli.UnitTests.csproj -c Release --filter "Category!=Integration"
       - name: Pack
@@ -30,7 +50,37 @@ jobs:
           # /p:Version drives PackageVersion AND the assembly InformationalVersion,
           # so the published package and `synthea --version` always agree.
           dotnet pack src/Synthea.Cli/Synthea.Cli.csproj -c Release -o artifacts \
-            /p:ContinuousIntegrationBuild=true /p:Version=${{ env.VERSION }}
+            /p:ContinuousIntegrationBuild=true "/p:Version=$VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nuget-packages
+          path: artifacts/*.*nupkg
+          if-no-files-found: error
+
+  # A separate job, so that only these steps can ask nuget.org for a key. The
+  # build and the tests, which run third-party code, cannot.
+  publish:
+    needs: pack
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: nuget-packages
+          path: artifacts
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Log in to nuget.org (one-hour key)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: kmanley1
       - name: Push
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         # --skip-duplicate: a re-pushed/corrected tag won't hard-fail on an existing version.
-        run: dotnet nuget push artifacts/*.nupkg --api-key ${{ secrets.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+        run: >-
+          dotnet nuget push "artifacts/*.nupkg" --api-key "$NUGET_API_KEY"
+          --source https://api.nuget.org/v3/index.json --skip-duplicate

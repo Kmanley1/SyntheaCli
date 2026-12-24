@@ -383,7 +383,7 @@ GitHub Actions matrix runs on `ubuntu-latest` and `windows-latest` for every PR.
 
 Tag a version (`vX.Y.Z`) and push. Two workflows fire on the tag:
 
-- `.github/workflows/nuget.yml` runs `dotnet pack` and `dotnet nuget push`.
+- `.github/workflows/nuget.yml` tests and packs the tag, then publishes it to nuget.org. It uses [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing), so there is no API key to store or renew. The policy on nuget.org names this repository and `nuget.yml`: renaming the file breaks publishing until the policy is updated. If an upload fails, publish the same tag again with `gh workflow run nuget.yml -f tag=vX.Y.Z`.
 - `.github/workflows/release-notes.yml` runs `tools/extract-release-notes.ps1` against the commit range since the previous tag, groups commits by Conventional Commits type (`feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`), and writes the grouped markdown to the GitHub Release body.
 
 ```bash
