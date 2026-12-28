@@ -40,7 +40,7 @@ jobs:
         with:
           # refs/tags/ so that a branch with the same name can never be published.
           ref: refs/tags/${{ steps.ver.outputs.tag }}
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
       - name: Test (gate the publish on a green build for this ref)
@@ -69,7 +69,7 @@ jobs:
         with:
           name: nuget-packages
           path: artifacts
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
       - name: Log in to nuget.org (one-hour key)
