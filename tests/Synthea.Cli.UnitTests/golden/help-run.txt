@@ -9,7 +9,7 @@ Description:
     synthea run -o ./out --jar ~/synthea.jar --dry-run
 
 Usage:
-  Synthea.Cli run [<args>...] [options] [[--] <additional arguments>...]]
+  synthea run [<args>...] [options] [[--] <additional arguments>...]]
 
 Arguments:
   <args>  Any other arguments forwarded unchanged to synthea.jar

@@ -2,7 +2,7 @@ Description:
   CLI wrapper around MITRE Synthea synthetic patient generator
 
 Usage:
-  Synthea.Cli [command] [options]
+  synthea [command] [options]
 
 Options:
   --refresh                Ignore cached JAR and download the newest release
