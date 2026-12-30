@@ -11,6 +11,9 @@ Conventional Commits (`tools/extract-release-notes.ps1`).
 
 ## [Unreleased]
 
+### Changed
+- Help and usage errors now show the command you type, `synthea`, instead of `Synthea.Cli` (System.CommandLine 3.0).
+
 ## [1.0.4] - 2026-12-24
 
 ### Security

@@ -2,7 +2,7 @@ Description:
   Inspect Synthea modules bundled in the cached JAR or a --module-dir
 
 Usage:
-  Synthea.Cli modules [command] [options]
+  synthea modules [command] [options]
 
 Options:
   -?, -h, --help           Show help and usage information

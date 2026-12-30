@@ -2,7 +2,7 @@ Description:
   Manage the local Synthea JAR cache
 
 Usage:
-  Synthea.Cli cache [command] [options]
+  synthea cache [command] [options]
 
 Options:
   -?, -h, --help           Show help and usage information

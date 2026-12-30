@@ -2,7 +2,7 @@ Description:
   Run environment checks and report Java, cache, config, network, and disk status
 
 Usage:
-  Synthea.Cli doctor [options]
+  synthea doctor [options]
 
 Options:
   -?, -h, --help           Show help and usage information
